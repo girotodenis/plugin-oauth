@@ -5,10 +5,10 @@
   <description>Autenticação OAuth 2.0 / OpenID Connect (Keycloak) com PKCE</description>
   <provider>DSG NexusMod</provider>
   <pluginClass>com.dsg.nexusmod.oauth.OAuthPluginActivator</pluginClass>
-  <release version="1.0.0" publishedAt="2026-12-17T14:36:23Z">
+  <release version="1.0.0" publishedAt="2026-12-17T14:51:06Z">
     <downloadUrl>https://girotodenis.github.io/plugin-oauth/releases/oauth-plugin-1.0.0.jar</downloadUrl>
-    <sha256>3cae641a3b255cc0009239db449c40f7033f490aa0a3f0bc80efe0ed0da0234b</sha256>
-    <sizeBytes>117935</sizeBytes>
+    <sha256>c1c21e9ae20381048684ea5d86be838dbaf3086fc646a7c4367fff41bede30a8</sha256>
+    <sizeBytes>117971</sizeBytes>
     <minAppVersion>0.0.1</minAppVersion>
     <notes>Versão inicial: Authorization Code + PKCE (S256) com Keycloak, refresh single-flight, sessão criptografada, RPC JSON sobre EventBus e painel no cabeçalho.</notes>
   </release>

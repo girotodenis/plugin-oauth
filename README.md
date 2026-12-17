@@ -557,16 +557,43 @@ public class ExemploConsumidorOAuth {
 | Discovery falha com issuer divergente | `issuerUrl` diferente do campo `issuer` retornado pelo `.well-known/openid-configuration`. | Use a URL exata do realm, incluindo o contexto correto (ex.: `/realms/meu-realm`). |
 | Cabeçalho não mostra Entrar/Sair | Plugin não instalado/ativado ou `HeaderContributionProvider` ausente no host. | Verifique se `plugin-oauth-1.0.0.jar` está em `<NexusMod-app>/plugins/` e se o NexusMod tem os prompts 01/02 aplicados. |
 
+## Publicação (GitHub Pages)
+
+O site do plugin (`site/index.html`, `site/plugin.xml`, `site/SHA256SUMS.txt` e
+`site/releases/oauth-plugin-<versao>.jar`) é gerado pelo workflow
+`.github/workflows/publicar-pages.yml` a partir de tags `v*`.
+
+Pré-requisito no repositório: **Settings → Pages → Build and deployment →
+Source: GitHub Actions**.
+
+```bash
+git tag -a v1.0.0 -m "Versão inicial: Authorization Code + PKCE (S256) com Keycloak, refresh single-flight, sessão criptografada, RPC JSON sobre EventBus e painel no cabeçalho."
+git push origin main v1.0.0
+```
+
+O workflow instala o `nexusmod-api` 1.0.0 da base NexusMod, compila o JAR,
+valida `plugin.version` contra a tag e gera/publica o site com
+`scripts/gerar-site.py`. Para gerar o site localmente:
+
+```bash
+mvn -DskipTests package
+python3 scripts/gerar-site.py --jar target/plugin-oauth-1.0.0.jar \
+  --properties target/classes/plugin.properties --output site
+```
+
 ## Estrutura do projeto
 
 ```text
 plugin-oauth/
+├── .github/workflows/publicar-pages.yml
 ├── pom.xml
 ├── README.md
 ├── docs/
 │   ├── protocolo-rpc.md
 │   ├── keycloak-setup.md
 │   └── consumo.md
+├── scripts/
+│   └── gerar-site.py
 ├── site/
 │   ├── plugin.xml
 │   └── index.html

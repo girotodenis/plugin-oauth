@@ -1,0 +1,120 @@
+name: Publicar plugin no GitHub Pages
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry_1.outputs.page_url || steps.deployment_retry_2.outputs.page_url || steps.deployment_retry_3.outputs.page_url }}
+
+    steps:
+      - name: Checkout do plugin
+        uses: actions/checkout@v4
+
+      - name: Checkout da base NexusMod
+        uses: actions/checkout@v4
+        with:
+          repository: girotodenis/NexusMod
+          ref: main
+          path: .nexusmod-base
+
+      - name: Configurar Java 25 e Maven
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+
+      - name: Instalar módulos base do NexusMod no repositório Maven local
+        shell: bash
+        run: mvn -B -f .nexusmod-base/pom.xml -pl nexusmod-api -am install -DskipTests
+
+      - name: Build do plugin
+        shell: bash
+        run: mvn -B -DskipTests package
+
+      - name: Validar versão da tag e localizar JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          PROPS="target/classes/plugin.properties"
+          test -f "$PROPS" || { echo "Descritor gerado não encontrado: $PROPS"; exit 1; }
+          PROP_VERSION=$(grep -E '^plugin\.version=' "$PROPS" | cut -d= -f2- | tr -d '\r')
+          test "$PROP_VERSION" = "$VERSION" || {
+            echo "project.version/plugin.version ($PROP_VERSION) difere da tag ($VERSION)"
+            exit 1
+          }
+          JAR="target/plugin-oauth-${VERSION}.jar"
+          test -f "$JAR" || { echo "JAR esperado não encontrado: $JAR"; exit 1; }
+          echo "JAR_PATH=$JAR" >> "$GITHUB_ENV"
+          echo "PLUGIN_VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Gerar site do GitHub Pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          NOTES=$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME" || true)
+          python3 scripts/gerar-site.py --jar "$JAR_PATH" --properties target/classes/plugin.properties \
+            --version "$PLUGIN_VERSION" --output site --notes "$NOTES"
+
+      - name: Configurar Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload do site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      # Contorna https://github.com/actions/deploy-pages/issues/451: o artifact
+      # pode não aparecer imediatamente na listagem usada pelo deploy-pages.
+      - name: Deploy no GitHub Pages
+        id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Aguardar antes de repetir o deploy
+        if: steps.deployment.outcome == 'failure'
+        shell: bash
+        run: sleep 5
+
+      - name: Deploy no GitHub Pages (tentativa 2)
+        id: deployment_retry_1
+        if: steps.deployment.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Aguardar antes de repetir o deploy (2)
+        if: steps.deployment_retry_1.outcome == 'failure'
+        shell: bash
+        run: sleep 20
+
+      - name: Deploy no GitHub Pages (tentativa 3)
+        id: deployment_retry_2
+        if: steps.deployment_retry_1.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Aguardar antes de repetir o deploy (3)
+        if: steps.deployment_retry_2.outcome == 'failure'
+        shell: bash
+        run: sleep 60
+
+      - name: Deploy no GitHub Pages (tentativa 4)
+        id: deployment_retry_3
+        if: steps.deployment_retry_2.outcome == 'failure'
+        uses: actions/deploy-pages@v5
