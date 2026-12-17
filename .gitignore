@@ -1,6 +1,6 @@
 /target/
 /bin/
-/site/
+/site/releases/
 /.nexusmod-base/
 *.iml
 .idea/

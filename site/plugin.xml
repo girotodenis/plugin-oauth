@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin id="oauth-plugin" homepage="https://girotodenis.github.io/plugin-oauth/">
+  <name>OAuth</name>
+  <version>1.0.0</version>
+  <description>Autenticação OAuth 2.0 / OpenID Connect (Keycloak) com PKCE</description>
+  <provider>DSG NexusMod</provider>
+  <pluginClass>com.dsg.nexusmod.oauth.OAuthPluginActivator</pluginClass>
+  <release version="1.0.0" publishedAt="2026-12-17T14:36:23Z">
+    <downloadUrl>https://girotodenis.github.io/plugin-oauth/releases/oauth-plugin-1.0.0.jar</downloadUrl>
+    <sha256>3cae641a3b255cc0009239db449c40f7033f490aa0a3f0bc80efe0ed0da0234b</sha256>
+    <sizeBytes>117935</sizeBytes>
+    <minAppVersion>0.0.1</minAppVersion>
+    <notes>Versão inicial: Authorization Code + PKCE (S256) com Keycloak, refresh single-flight, sessão criptografada, RPC JSON sobre EventBus e painel no cabeçalho.</notes>
+  </release>
+</plugin>
