@@ -176,6 +176,49 @@ class HeaderAuthPanelTest {
 	}
 
 	@Test
+	void passwordModePromptsCredentialsAndStartsPasswordLogin() throws Exception {
+		FakeAuthService service = new FakeAuthService(SessionState.UNAUTHENTICATED, null, null);
+		service.setLoginMode(com.dsg.nexusmod.oauth.OAuthLoginMode.PASSWORD);
+		CompletableFuture<Object> loginFuture = new CompletableFuture<>();
+		service.setPasswordFuture(loginFuture);
+		FakeAuthDialogs dialogs = new FakeAuthDialogs();
+		dialogs.setCredentials(new PasswordCredentials("denis", "senha-teste"));
+		HeaderAuthPanel panel = callEdt(() -> new HeaderAuthPanel(service, dialogs));
+		try {
+			runEdt(() -> button(panel, HeaderAuthPanel.LOGIN_TEXT).doClick());
+
+			assertEquals(1, dialogs.credentialPrompts());
+			assertEquals(0, service.loginCalls());
+			assertEquals(1, service.passwordCalls().size());
+			assertEquals("denis", service.passwordCalls().get(0).username());
+			assertEquals("senha-teste", service.passwordCalls().get(0).password());
+			assertEquals(1, dialogs.progressCount());
+			assertSame(loginFuture, dialogs.lastLoginFuture());
+			assertEquals(AuthDialogs.PASSWORD_PROGRESS_MESSAGE, dialogs.progressMessages().get(0));
+		} finally {
+			runEdt(panel::dispose);
+		}
+	}
+
+	@Test
+	void passwordModeCancelledPromptDoesNotStartLogin() throws Exception {
+		FakeAuthService service = new FakeAuthService(SessionState.UNAUTHENTICATED, null, null);
+		service.setLoginMode(com.dsg.nexusmod.oauth.OAuthLoginMode.PASSWORD);
+		FakeAuthDialogs dialogs = new FakeAuthDialogs();
+		HeaderAuthPanel panel = callEdt(() -> new HeaderAuthPanel(service, dialogs));
+		try {
+			runEdt(() -> button(panel, HeaderAuthPanel.LOGIN_TEXT).doClick());
+
+			assertEquals(1, dialogs.credentialPrompts());
+			assertEquals(0, service.loginCalls());
+			assertTrue(service.passwordCalls().isEmpty());
+			assertEquals(0, dialogs.progressCount());
+		} finally {
+			runEdt(panel::dispose);
+		}
+	}
+
+	@Test
 	void logoutClickCallsLogoutWithoutBlockingEdt() throws Exception {
 		FakeAuthService service = new FakeAuthService(SessionState.AUTHENTICATED, MARIA, null);
 		CompletableFuture<Void> logoutFuture = new CompletableFuture<>();

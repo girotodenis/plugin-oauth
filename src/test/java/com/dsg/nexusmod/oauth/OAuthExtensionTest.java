@@ -29,8 +29,8 @@ class OAuthExtensionTest {
 		List<SettingsField> fields = extension.fields();
 		List<String> keys = fields.stream().map(SettingsField::key).toList();
 
-		assertEquals(List.of("issuerUrl", "clientId", "scopes", "redirectPort", "refreshSkewSeconds",
-				"rememberSession", "logoutInBrowser"), keys);
+		assertEquals(List.of("issuerUrl", "clientId", "clientSecret", "loginMode", "scopes", "passwordScopes",
+				"redirectPort", "refreshSkewSeconds", "rememberSession", "logoutInBrowser"), keys);
 	}
 
 	@Test
@@ -40,7 +40,10 @@ class OAuthExtensionTest {
 
 		assertField(byKey, "issuerUrl", SettingsField.Type.TEXT, "");
 		assertField(byKey, "clientId", SettingsField.Type.TEXT, "");
+		assertField(byKey, "clientSecret", SettingsField.Type.TEXT, "");
+		assertField(byKey, "loginMode", SettingsField.Type.TEXT, "browser");
 		assertField(byKey, "scopes", SettingsField.Type.TEXT, "openid profile email");
+		assertField(byKey, "passwordScopes", SettingsField.Type.TEXT, "");
 		assertField(byKey, "redirectPort", SettingsField.Type.TEXT, "8765");
 		assertField(byKey, "refreshSkewSeconds", SettingsField.Type.TEXT, "30");
 		assertField(byKey, "rememberSession", SettingsField.Type.BOOLEAN, "true");

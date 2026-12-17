@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.dsg.nexusmod.oauth.OAuthConfig;
+import com.dsg.nexusmod.oauth.OAuthLoginMode;
 import com.dsg.nexusmod.oauth.oidc.OAuthException;
 import com.dsg.nexusmod.oauth.oidc.OidcMetadata;
 import com.dsg.nexusmod.oauth.pkce.PkceResult;
@@ -102,6 +103,53 @@ class OAuthSessionManagerTest {
 		ManualScheduler.ManualTask proactive = scheduler.lastActiveScheduled();
 		assertNotNull(proactive);
 		assertEquals(270_000, proactive.delayMillis());
+	}
+
+	@Test
+	void passwordLoginUsesPasswordGrantAndAuthenticatesWithoutBrowser() throws Exception {
+		configRef.set(new OAuthConfig(TestFixtures.ISSUER, "nexusmod-app", "segredo", OAuthLoginMode.PASSWORD,
+				"openid profile email", "", 8765, 30, true, false));
+		tokenClient.enqueuePasswordGrantSuccess(TestFixtures.tokenResponse("access-pw", "refresh-pw", "id-pw",
+				clock.instant().plusSeconds(300), "openid profile email"));
+
+		SessionSnapshot snapshot = manager.loginWithPassword("denis", "senha-teste").get(5, TimeUnit.SECONDS);
+
+		assertEquals("access-pw", snapshot.accessToken());
+		assertEquals("refresh-pw", snapshot.refreshToken());
+		assertEquals(SessionState.AUTHENTICATED, manager.state());
+		assertEquals(OAuthLoginMode.PASSWORD, manager.loginMode());
+		assertEquals(1, tokenClient.passwordGrantCalls().size());
+		var call = tokenClient.passwordGrantCalls().get(0);
+		assertEquals("nexusmod-app", call.clientId());
+		assertEquals("segredo", call.clientSecret());
+		assertEquals("", call.scope());
+		assertEquals("denis", call.username());
+		assertEquals("senha-teste", call.password());
+		assertEquals(0, pkceFlow.calls().size());
+		assertEquals(1, validator.calls().size());
+		assertNull(validator.calls().get(0).expectedNonce());
+		assertEquals(1, persistence.saveCalls());
+		assertNotNull(scheduler.lastActiveScheduled());
+	}
+
+	@Test
+	void passwordLoginRejectsBlankCredentialsWithoutCallingProvider() {
+		OAuthException error = joinFailure(manager.loginWithPassword(" ", "senha"));
+
+		assertEquals("invalid_request", error.error());
+		assertEquals(SessionState.ERROR, manager.state());
+		assertTrue(tokenClient.passwordGrantCalls().isEmpty());
+	}
+
+	@Test
+	void passwordLoginPropagatesInvalidGrant() {
+		tokenClient.enqueuePasswordGrantFailure("invalid_grant", "Invalid user credentials");
+
+		OAuthException error = joinFailure(manager.loginWithPassword("denis", "errada"));
+
+		assertEquals("invalid_grant", error.error());
+		assertEquals(SessionState.ERROR, manager.state());
+		assertEquals("Invalid user credentials", changes.get(changes.size() - 1).lastError());
 	}
 
 	@Test
@@ -342,7 +390,8 @@ class OAuthSessionManagerTest {
 
 	@Test
 	void loginWithMissingConfigFailsNotConfiguredAndNotifiesError() {
-		configRef.set(new OAuthConfig("", "", "openid", 8765, 30, true, false));
+		configRef.set(new OAuthConfig("", "", "", com.dsg.nexusmod.oauth.OAuthLoginMode.BROWSER, "openid", "", 8765,
+				30, true, false));
 
 		OAuthException error = joinFailure(manager.login());
 

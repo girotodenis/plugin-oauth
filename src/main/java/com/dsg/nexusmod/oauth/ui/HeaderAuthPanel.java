@@ -2,6 +2,7 @@ package com.dsg.nexusmod.oauth.ui;
 
 import java.awt.FlowLayout;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -13,6 +14,7 @@ import javax.swing.SwingUtilities;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.dsg.nexusmod.oauth.OAuthLoginMode;
 import com.dsg.nexusmod.oauth.model.OAuthUser;
 import com.dsg.nexusmod.oauth.session.SessionState;
 import com.dsg.nexusmod.oauth.session.StateChange;
@@ -91,6 +93,16 @@ public class HeaderAuthPanel extends JPanel {
 		if (disposed.get()) {
 			return;
 		}
+		boolean passwordMode;
+		try {
+			passwordMode = service.loginMode() == OAuthLoginMode.PASSWORD;
+		} catch (RuntimeException e) {
+			passwordMode = false;
+		}
+		if (passwordMode) {
+			startPasswordLogin();
+			return;
+		}
 		CompletableFuture<?> future;
 		try {
 			future = service.login();
@@ -102,6 +114,31 @@ public class HeaderAuthPanel extends JPanel {
 			future = CompletableFuture.completedFuture(null);
 		}
 		dialogs.showLoginProgress(this, future);
+	}
+
+	private void startPasswordLogin() {
+		Optional<PasswordCredentials> credentials;
+		try {
+			credentials = dialogs.promptCredentials(this);
+		} catch (RuntimeException e) {
+			dialogs.showError(this, AuthErrorMessages.friendlyMessage(e));
+			return;
+		}
+		if (credentials == null || credentials.isEmpty()) {
+			return;
+		}
+		PasswordCredentials value = credentials.get();
+		CompletableFuture<?> future;
+		try {
+			future = service.loginWithPassword(value.username(), value.password());
+		} catch (RuntimeException e) {
+			dialogs.showError(this, AuthErrorMessages.friendlyMessage(e));
+			return;
+		}
+		if (future == null) {
+			future = CompletableFuture.completedFuture(null);
+		}
+		dialogs.showLoginProgress(this, future, AuthDialogs.PASSWORD_PROGRESS_MESSAGE);
 	}
 
 	private void startLogout() {

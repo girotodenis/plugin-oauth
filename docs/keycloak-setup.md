@@ -84,6 +84,24 @@ Keycloak):
 O plugin sempre gera `code_verifier` e `code_challenge` com `S256`; o
 Keycloak precisa aceitar esse método. Não selecione `plain`.
 
+### 3.5 Login por senha (`grant_type=password`, opcional)
+
+Para permitir login sem navegador (`loginMode=password`), o client precisa
+estar configurado para **Direct Access Grants**:
+
+- **Client authentication**: **ON** se o client for confidencial (recomendado
+  quando o realm exige secret) e copie o **Client secret** para a chave
+  `clientSecret` do plugin;
+- **Direct access grants**: **ON**;
+- **Standard flow**: pode continuar **ON** para permitir alternar entre os dois
+  modos pelo `loginMode`.
+
+Se o client não aceitar `openid profile email` via Direct Access Grants,
+mantenha `passwordScopes` vazio nas configurações do plugin: o parâmetro
+`scope` não é enviado e o Keycloak aplica os scopes padrão do client. Quando o
+`token_endpoint` não devolve `id_token` nesse modo, o plugin consulta o
+`userinfo_endpoint` do discovery para obter `sub`, nome e e-mail.
+
 ## 4. Scopes
 
 ### 4.1 Scopes padrão
@@ -161,7 +179,10 @@ Abra **Configurações → OAuth (Keycloak)** e preencha:
 | --- | --- |
 | Issuer URL | `https://keycloak.exemplo.com/realms/nexusmod` |
 | Client ID | `nexusmod-desktop` |
+| Client Secret | vazio para client público; secret para client confidencial |
+| Modo de login | `browser` ou `password` |
 | Scopes | `openid profile email` |
+| Scopes do login por senha | vazio (padrão do provedor) ou scopes específicos |
 | Porta local do callback (loopback) | `8765` |
 | Margem para renovar o token (segundos) | `30` |
 | Lembrar sessão entre execuções | ligado |
@@ -176,13 +197,17 @@ navegador, faça logout no próprio Keycloak ou limpe os cookies do realm.
 
 ## 8. Testar o fluxo
 
-1. Instale `plugin-oauth-1.0.0.jar` em `<NexusMod-app>/plugins/` e inicie o
+1. Instale `plugin-oauth-1.0.1.jar` em `<NexusMod-app>/plugins/` e inicie o
    NexusMod.
 2. O cabeçalho deve exibir o botão **Entrar**.
-3. Clone em **Entrar**, aguarde a abertura do navegador, autentique-se com o
-   usuário de teste e autorize.
-4. O navegador deve exibir “Autenticação concluída. Você pode fechar esta
-   janela.” e o cabeçalho deve mostrar o nome do usuário e o botão **Sair**.
+3. Com `loginMode=browser`, clique em **Entrar**, aguarde a abertura do
+   navegador (`xdg-open`/`gio open`/`open`/`rundll32` com fallback para
+   `java.awt.Desktop`), autentique-se com o usuário de teste e autorize. Com
+   `loginMode=password`, clique em **Entrar**, informe usuário e senha no
+   diálogo e aguarde a autenticação direta no `token_endpoint`.
+4. No modo navegador, o navegador deve exibir “Autenticação concluída. Você
+   pode fechar esta janela.”; em ambos os modos o cabeçalho deve mostrar o
+   nome do usuário e o botão **Sair**.
 5. Feche e reabra o NexusMod com `rememberSession=true` e verifique a
    restauração da sessão a partir do arquivo criptografado.
 6. Clique em **Sair** e confirme que o cabeçalho volta a **Entrar** e que o
@@ -211,6 +236,7 @@ provisionamento), evitando senhas em texto claro em arquivos versionados.
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
+      "_comment": "Para loginMode=password use publicClient=false + secret ou habilite directAccessGrantsEnabled=true conforme a política do realm.",
       "serviceAccountsEnabled": false,
       "authorizationServicesEnabled": false,
       "redirectUris": [

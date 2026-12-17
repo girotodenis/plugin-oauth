@@ -20,6 +20,8 @@ public final class FakeTokenClient extends TokenClient {
 	private final List<RefreshCall> refreshCalls = new CopyOnWriteArrayList<>();
 	private final Queue<Supplier<TokenResponse>> refreshResponses = new ConcurrentLinkedQueue<>();
 	private final List<RevokeCall> revokeCalls = new CopyOnWriteArrayList<>();
+	private final List<PasswordGrantCall> passwordGrantCalls = new CopyOnWriteArrayList<>();
+	private final Queue<Supplier<TokenResponse>> passwordGrantResponses = new ConcurrentLinkedQueue<>();
 
 	private volatile CountDownLatch refreshStarted;
 	private volatile CountDownLatch refreshRelease;
@@ -43,6 +45,20 @@ public final class FakeTokenClient extends TokenClient {
 		enqueueRefreshFailure(new OAuthException(errorCode, message));
 	}
 
+	public void enqueuePasswordGrantSuccess(TokenResponse response) {
+		passwordGrantResponses.add(() -> response);
+	}
+
+	public void enqueuePasswordGrantFailure(RuntimeException error) {
+		passwordGrantResponses.add(() -> {
+			throw error;
+		});
+	}
+
+	public void enqueuePasswordGrantFailure(String errorCode, String message) {
+		enqueuePasswordGrantFailure(new OAuthException(errorCode, message));
+	}
+
 	public void setRefreshGate(CountDownLatch started, CountDownLatch release) {
 		this.refreshStarted = started;
 		this.refreshRelease = release;
@@ -53,7 +69,7 @@ public final class FakeTokenClient extends TokenClient {
 	}
 
 	@Override
-	public TokenResponse refresh(OidcMetadata metadata, String clientId, String refreshToken) {
+	public TokenResponse refresh(OidcMetadata metadata, String clientId, String clientSecret, String refreshToken) {
 		refreshCallCount.incrementAndGet();
 		refreshCalls.add(new RefreshCall(metadata, clientId, refreshToken));
 		countDown(refreshStarted);
@@ -66,9 +82,25 @@ public final class FakeTokenClient extends TokenClient {
 	}
 
 	@Override
-	public void revoke(OidcMetadata metadata, String clientId, String token, String tokenTypeHint) {
+	public void revoke(OidcMetadata metadata, String clientId, String clientSecret, String token,
+			String tokenTypeHint) {
 		revokeCalls.add(new RevokeCall(metadata, clientId, token, tokenTypeHint));
 		countDown(revokeLatch);
+	}
+
+	@Override
+	public TokenResponse passwordGrant(OidcMetadata metadata, String clientId, String clientSecret, String scope,
+			String username, String password) {
+		passwordGrantCalls.add(new PasswordGrantCall(metadata, clientId, clientSecret, scope, username, password));
+		Supplier<TokenResponse> supplier = passwordGrantResponses.poll();
+		if (supplier == null) {
+			throw new OAuthException("network_error", "Nenhuma resposta de password grant configurada no fake");
+		}
+		return supplier.get();
+	}
+
+	public List<PasswordGrantCall> passwordGrantCalls() {
+		return List.copyOf(passwordGrantCalls);
 	}
 
 	public int refreshCallCount() {
@@ -104,5 +136,9 @@ public final class FakeTokenClient extends TokenClient {
 	}
 
 	public record RevokeCall(OidcMetadata metadata, String clientId, String token, String tokenTypeHint) {
+	}
+
+	public record PasswordGrantCall(OidcMetadata metadata, String clientId, String clientSecret, String scope,
+			String username, String password) {
 	}
 }

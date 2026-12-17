@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory;
 
 import com.dsg.nexusmod.json.JsonObject;
 import com.dsg.nexusmod.oauth.json.Json;
+import com.dsg.nexusmod.oauth.model.OAuthUser;
 import com.dsg.nexusmod.oauth.oidc.OAuthException;
 import com.dsg.nexusmod.oauth.oidc.OidcMetadata;
 
@@ -58,12 +59,17 @@ public class TokenClient {
 	 */
 	public TokenResponse exchangeCode(OidcMetadata metadata, String clientId, String redirectUri, String code,
 			String codeVerifier) {
+		return exchangeCode(metadata, clientId, null, redirectUri, code, codeVerifier);
+	}
+
+	public TokenResponse exchangeCode(OidcMetadata metadata, String clientId, String clientSecret, String redirectUri,
+			String code, String codeVerifier) {
 		if (metadata == null || metadata.tokenEndpoint() == null) {
 			throw new OAuthException("invalid_request", "Endpoint de token ausente nos metadados OIDC");
 		}
 		Map<String, String> form = new LinkedHashMap<>();
 		form.put("grant_type", "authorization_code");
-		form.put("client_id", clientId);
+		putClientCredentials(form, clientId, clientSecret);
 		form.put("redirect_uri", redirectUri);
 		form.put("code", code);
 		form.put("code_verifier", codeVerifier);
@@ -71,15 +77,88 @@ public class TokenClient {
 	}
 
 	/**
+	 * Obtém tokens direto com credenciais ({@code grant_type=password}, Direct
+	 * Access Grants no Keycloak), sem navegador.
+	 */
+	public TokenResponse passwordGrant(OidcMetadata metadata, String clientId, String scope, String username,
+			String password) {
+		return passwordGrant(metadata, clientId, null, scope, username, password);
+	}
+
+	public TokenResponse passwordGrant(OidcMetadata metadata, String clientId, String clientSecret, String scope,
+			String username, String password) {
+		if (metadata == null || metadata.tokenEndpoint() == null) {
+			throw new OAuthException("invalid_request", "Endpoint de token ausente nos metadados OIDC");
+		}
+		if (username == null || username.isBlank() || password == null || password.isEmpty()) {
+			throw new OAuthException("invalid_request", "Usuário e senha são obrigatórios");
+		}
+		Map<String, String> form = new LinkedHashMap<>();
+		form.put("grant_type", "password");
+		putClientCredentials(form, clientId, clientSecret);
+		form.put("username", username);
+		form.put("password", password);
+		if (scope != null && !scope.isBlank()) {
+			form.put("scope", scope);
+		}
+		return executeTokenRequest(metadata.tokenEndpoint(), form);
+	}
+
+	/**
+	 * Consulta o endpoint {@code userinfo} com o access token para obter a
+	 * identidade quando o provedor não devolve {@code id_token}.
+	 */
+	public OAuthUser fetchUserInfo(OidcMetadata metadata, String accessToken) {
+		if (metadata == null || metadata.userInfoEndpoint() == null) {
+			throw new OAuthException("invalid_request", "Endpoint userinfo ausente nos metadados OIDC");
+		}
+		if (accessToken == null || accessToken.isBlank()) {
+			throw new OAuthException("invalid_request", "Access token ausente para consultar userinfo");
+		}
+		HttpRequest request = HttpRequest.newBuilder(metadata.userInfoEndpoint())
+				.timeout(REQUEST_TIMEOUT)
+				.header("Authorization", "Bearer " + accessToken)
+				.header("Accept", "application/json")
+				.GET()
+				.build();
+		HttpResponse<String> response;
+		try {
+			response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new OAuthException("network_error", "Requisição de userinfo interrompida", e);
+		} catch (IOException e) {
+			throw new OAuthException("network_error", "Falha de rede ao consultar userinfo: " + e.getMessage(), e);
+		}
+		int status = response.statusCode();
+		String body = response.body() == null ? "" : response.body();
+		if (status < 200 || status >= 300) {
+			throw new OAuthException(status >= 500 || status == 429 ? "network_error" : "invalid_request",
+					"Endpoint userinfo retornou HTTP " + status, status);
+		}
+		JsonObject object = parseJsonObject(body, "Resposta do endpoint userinfo inválida");
+		String subject = object.getString("sub").filter(s -> !s.isBlank())
+				.orElseThrow(() -> new OAuthException("invalid_request", "Resposta de userinfo sem sub"));
+		String email = object.getString("email").filter(s -> !s.isBlank()).orElse(null);
+		String name = firstNonBlank(object.getString("name").orElse(null),
+				object.getString("preferred_username").orElse(null), email, subject);
+		return new OAuthUser(subject, name, email);
+	}
+
+	/**
 	 * Renova tokens com {@code grant_type=refresh_token}.
 	 */
 	public TokenResponse refresh(OidcMetadata metadata, String clientId, String refreshToken) {
+		return refresh(metadata, clientId, null, refreshToken);
+	}
+
+	public TokenResponse refresh(OidcMetadata metadata, String clientId, String clientSecret, String refreshToken) {
 		if (metadata == null || metadata.tokenEndpoint() == null) {
 			throw new OAuthException("invalid_request", "Endpoint de token ausente nos metadados OIDC");
 		}
 		Map<String, String> form = new LinkedHashMap<>();
 		form.put("grant_type", "refresh_token");
-		form.put("client_id", clientId);
+		putClientCredentials(form, clientId, clientSecret);
 		form.put("refresh_token", refreshToken);
 		return executeTokenRequest(metadata.tokenEndpoint(), form);
 	}
@@ -89,6 +168,11 @@ public class TokenClient {
 	 * ignoradas, sem lançar exceção e sem logar o token.
 	 */
 	public void revoke(OidcMetadata metadata, String clientId, String token, String tokenTypeHint) {
+		revoke(metadata, clientId, null, token, tokenTypeHint);
+	}
+
+	public void revoke(OidcMetadata metadata, String clientId, String clientSecret, String token,
+			String tokenTypeHint) {
 		if (metadata == null || metadata.revocationEndpoint() == null || token == null || token.isBlank()) {
 			return;
 		}
@@ -97,7 +181,7 @@ public class TokenClient {
 		if (tokenTypeHint != null && !tokenTypeHint.isBlank()) {
 			form.put("token_type_hint", tokenTypeHint);
 		}
-		form.put("client_id", clientId);
+		putClientCredentials(form, clientId, clientSecret);
 		try {
 			HttpRequest request = formRequest(metadata.revocationEndpoint(), form);
 			HttpResponse<String> response = httpClient.send(request,
@@ -191,6 +275,22 @@ public class TokenClient {
 			return object;
 		} catch (IllegalArgumentException e) {
 			throw new OAuthException("invalid_request", context + ": " + e.getMessage(), e);
+		}
+	}
+
+	private static String firstNonBlank(String... candidates) {
+		for (String candidate : candidates) {
+			if (candidate != null && !candidate.isBlank()) {
+				return candidate;
+			}
+		}
+		return null;
+	}
+
+	private static void putClientCredentials(Map<String, String> form, String clientId, String clientSecret) {
+		form.put("client_id", clientId);
+		if (clientSecret != null && !clientSecret.isBlank()) {
+			form.put("client_secret", clientSecret);
 		}
 	}
 

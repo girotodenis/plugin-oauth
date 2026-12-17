@@ -123,6 +123,30 @@ class OAuthRpcHandlerTest {
 	}
 
 	@Test
+	void loginPasswordActionAuthenticatesWithCredentials() throws Exception {
+		tokenClient.enqueuePasswordGrantSuccess(TestFixtures.tokenResponse("access-pw", "refresh-pw", "id-pw",
+				clock.instant().plusSeconds(300), "openid profile email"));
+		JsonObject payload = JsonObject.builder().put("username", "denis").put("password", "senha-teste").build();
+
+		PluginRpcResponse response = call("loginPassword", payload);
+
+		assertTrue(response.success());
+		assertEquals("AUTHENTICATED", response.payload().getString("state").orElseThrow());
+		assertEquals(1, tokenClient.passwordGrantCalls().size());
+		assertEquals("denis", tokenClient.passwordGrantCalls().get(0).username());
+		assertEquals(0, pkceFlow.calls().size());
+	}
+
+	@Test
+	void loginPasswordActionRejectsMissingCredentials() throws Exception {
+		PluginRpcResponse response = call("loginPassword", JsonObject.builder().put("username", "denis").build());
+
+		assertFalse(response.success());
+		assertEquals("invalid_request", response.errorCode());
+		assertTrue(tokenClient.passwordGrantCalls().isEmpty());
+	}
+
+	@Test
 	void accessTokenReturnsTokenPayload() throws Exception {
 		authenticate();
 
@@ -172,7 +196,8 @@ class OAuthRpcHandlerTest {
 		assertFalse(notAuthenticated.success());
 		assertEquals("not_authenticated", notAuthenticated.errorCode());
 
-		configRef.set(new OAuthConfig("", "", "", 8765, 30, true, false));
+		configRef.set(new OAuthConfig("", "", "", com.dsg.nexusmod.oauth.OAuthLoginMode.BROWSER, "", "", 8765, 30,
+				true, false));
 		PluginRpcResponse notConfigured = call("login", JsonObject.empty());
 		assertFalse(notConfigured.success());
 		assertEquals("not_configured", notConfigured.errorCode());

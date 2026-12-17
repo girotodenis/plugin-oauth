@@ -3,6 +3,7 @@ package com.dsg.nexusmod.oauth.testing;
 import java.time.Instant;
 
 import com.dsg.nexusmod.oauth.OAuthConfig;
+import com.dsg.nexusmod.oauth.OAuthLoginMode;
 import com.dsg.nexusmod.oauth.model.OAuthUser;
 import com.dsg.nexusmod.oauth.oidc.OidcMetadata;
 import com.dsg.nexusmod.oauth.pkce.PkceResult;
@@ -25,8 +26,8 @@ public final class TestFixtures {
 	}
 
 	public static OAuthConfig config(String issuer, boolean rememberSession, int refreshSkewSeconds) {
-		return new OAuthConfig(issuer, "nexusmod-app", "openid profile email", 8765, refreshSkewSeconds,
-				rememberSession, false);
+		return new OAuthConfig(issuer, "nexusmod-app", "", OAuthLoginMode.BROWSER, "openid profile email", "", 8765,
+				refreshSkewSeconds, rememberSession, false);
 	}
 
 	public static OAuthUser user() {
