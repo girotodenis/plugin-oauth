@@ -1,6 +1,7 @@
 package com.dsg.nexusmod.oauth;
 
 import java.net.http.HttpClient;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Objects;
@@ -19,9 +20,10 @@ import com.dsg.nexusmod.oauth.pkce.PkceFlow;
 import com.dsg.nexusmod.oauth.rpc.OAuthRpcHandler;
 import com.dsg.nexusmod.oauth.rpc.OAuthRpcJson;
 import com.dsg.nexusmod.oauth.rpc.OAuthRpcProtocol;
-import com.dsg.nexusmod.oauth.session.NoopSessionPersistence;
 import com.dsg.nexusmod.oauth.session.OAuthSessionManager;
 import com.dsg.nexusmod.oauth.session.SessionPersistence;
+import com.dsg.nexusmod.oauth.storage.DeviceIdentity;
+import com.dsg.nexusmod.oauth.storage.EncryptedSessionStore;
 import com.dsg.nexusmod.oauth.token.IdTokenValidator;
 import com.dsg.nexusmod.oauth.token.TokenClient;
 import com.dsg.nexusmod.osgi.PluginServices;
@@ -138,7 +140,10 @@ public final class OAuthRuntime {
 		TokenClient tokenClient = new TokenClient(httpClient, clock);
 		PkceFlow pkceFlow = new PkceFlow(discovery, tokenClient, new DesktopBrowserLauncher());
 		IdTokenValidator idTokenValidator = new IdTokenValidator(clock, IdTokenValidator.DEFAULT_CLOCK_SKEW);
-		SessionPersistence persistence = new NoopSessionPersistence();
+		Path appHome = services.environment().getAppHome();
+		Path sessionFile = appHome.resolve("secrets").resolve("oauth-session.enc");
+		SessionPersistence persistence = new EncryptedSessionStore(sessionFile, DeviceIdentity.forAppHome(appHome),
+				clock);
 		OAuthSessionManager manager = new OAuthSessionManager(configSupplier, discovery, pkceFlow, tokenClient,
 				idTokenValidator, persistence, executor, clock);
 		return new Dependencies(configSupplier, manager, executor);
