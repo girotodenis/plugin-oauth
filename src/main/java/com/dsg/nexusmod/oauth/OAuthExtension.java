@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import javax.swing.JPanel;
+
 import org.pf4j.Extension;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,17 +15,27 @@ import org.slf4j.LoggerFactory;
 import com.dsg.nexusmod.di.Inject;
 import com.dsg.nexusmod.events.Observer;
 import com.dsg.nexusmod.events.ObserverExtension;
+import com.dsg.nexusmod.oauth.ui.AuthDialogs;
+import com.dsg.nexusmod.oauth.ui.HeaderAuthPanel;
+import com.dsg.nexusmod.oauth.ui.ManagerAuthService;
+import com.dsg.nexusmod.oauth.ui.SwingAuthDialogs;
 import com.dsg.nexusmod.osgi.PluginServices;
 import com.dsg.nexusmod.rpc.PluginRpcRequest;
+import com.dsg.nexusmod.ui.HeaderContributionDefinition;
+import com.dsg.nexusmod.ui.HeaderContributionProvider;
 import com.dsg.nexusmod.ui.SettingsContributor;
 import com.dsg.nexusmod.ui.SettingsField;
 import com.dsg.nexusmod.ui.lifecycle.OnDispose;
 import com.dsg.nexusmod.ui.lifecycle.OnInit;
 
 @Extension
-public class OAuthExtension implements SettingsContributor, ObserverExtension {
+public class OAuthExtension implements SettingsContributor, ObserverExtension, HeaderContributionProvider {
 
 	private static final Logger log = LoggerFactory.getLogger(OAuthExtension.class);
+
+	private static final String HEADER_AUTH_ID = "oauth.header.auth";
+
+	private final AuthDialogs dialogs = new SwingAuthDialogs();
 
 	// O PF4J instancia a extensão uma vez por ponto de extensão implementado;
 	// compartilha o runtime entre essas instâncias do mesmo plugin.
@@ -102,6 +114,32 @@ public class OAuthExtension implements SettingsContributor, ObserverExtension {
 			return;
 		}
 		current.handleRpc(request);
+	}
+
+	@Override
+	public List<HeaderContributionDefinition> headerContributions() {
+		return List.of(HeaderContributionDefinition.builder()
+				.id(HEADER_AUTH_ID)
+				.title("OAuth")
+				.order(100)
+				.factory(this::createHeaderPanel)
+				.disposer(object -> {
+					if (object instanceof HeaderAuthPanel panel) {
+						panel.dispose();
+					}
+				})
+				.build());
+	}
+
+	private Object createHeaderPanel() {
+		OAuthRuntime current = runtime;
+		if (current == null) {
+			log.warn("Runtime OAuth não inicializado; painel de autenticação do cabeçalho ficará oculto");
+			JPanel empty = new JPanel();
+			empty.setVisible(false);
+			return empty;
+		}
+		return new HeaderAuthPanel(new ManagerAuthService(current.manager()), dialogs);
 	}
 
 	@Override
