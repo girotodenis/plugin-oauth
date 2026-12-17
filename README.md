@@ -134,7 +134,7 @@ mvn -B -pl nexusmod-presentation,nexusmod-infrastructure -am install -DskipTests
 
 ```bash
 mvn clean package
-# copiar target/plugin-oauth-1.0.0.jar para <NexusMod-app>/plugins/
+# copiar target/plugin-oauth-1.0.1.jar para <NexusMod-app>/plugins/
 ```
 
 Para executar os testes (headless):
@@ -573,7 +573,7 @@ public class ExemploConsumidorOAuth {
 | `invalid_request` | `providerId` inválido, `state` divergente ou erro de autorização retornado pelo Keycloak. | Envie `JsonObject.empty()` no payload e confira scopes/redirect no Keycloak. |
 | `timeout` em `login` | O fluxo aguarda interação no navegador (até 5 min) ou o consumidor usou timeout curto. | Use timeout amplo em `PluginRpcClient.call` (ex.: `Duration.ofMinutes(6)`) ou trate `TimeoutException` sem bloquear a EDT. Um timeout de cliente não cancela o fluxo no plugin; `logout` cancela o login em andamento. |
 | Discovery falha com issuer divergente | `issuerUrl` diferente do campo `issuer` retornado pelo `.well-known/openid-configuration`. | Use a URL exata do realm, incluindo o contexto correto (ex.: `/realms/meu-realm`). |
-| Cabeçalho não mostra Entrar/Sair | Plugin não instalado/ativado ou `HeaderContributionProvider` ausente no host. | Verifique se `plugin-oauth-1.0.0.jar` está em `<NexusMod-app>/plugins/` e se o NexusMod tem os prompts 01/02 aplicados. |
+| Cabeçalho não mostra Entrar/Sair | Plugin não instalado/ativado ou `HeaderContributionProvider` ausente no host. | Verifique se `plugin-oauth-1.0.1.jar` está em `<NexusMod-app>/plugins/` e se o NexusMod tem os prompts 01/02 aplicados. |
 
 ## Publicação (GitHub Pages)
 
@@ -585,8 +585,8 @@ Pré-requisito no repositório: **Settings → Pages → Build and deployment �
 Source: GitHub Actions**.
 
 ```bash
-git tag -a v1.0.0 -m "Versão inicial: Authorization Code + PKCE (S256) com Keycloak, refresh single-flight, sessão criptografada, RPC JSON sobre EventBus e painel no cabeçalho."
-git push origin main v1.0.0
+git tag -a v1.0.1 -m "Login por senha (grant_type=password) com client_secret opcional, fallback ao abrir o navegador e action RPC loginPassword."
+git push origin main v1.0.1
 ```
 
 O workflow instala o `nexusmod-api` 1.0.0 da base NexusMod, compila o JAR,
@@ -595,7 +595,7 @@ valida `plugin.version` contra a tag e gera/publica o site com
 
 ```bash
 mvn -DskipTests package
-python3 scripts/gerar-site.py --jar target/plugin-oauth-1.0.0.jar \
+python3 scripts/gerar-site.py --jar target/plugin-oauth-1.0.1.jar \
   --properties target/classes/plugin.properties --output site
 ```
 

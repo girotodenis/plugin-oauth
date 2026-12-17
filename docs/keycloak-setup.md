@@ -197,7 +197,7 @@ navegador, faça logout no próprio Keycloak ou limpe os cookies do realm.
 
 ## 8. Testar o fluxo
 
-1. Instale `plugin-oauth-1.0.0.jar` em `<NexusMod-app>/plugins/` e inicie o
+1. Instale `plugin-oauth-1.0.1.jar` em `<NexusMod-app>/plugins/` e inicie o
    NexusMod.
 2. O cabeçalho deve exibir o botão **Entrar**.
 3. Com `loginMode=browser`, clique em **Entrar**, aguarde a abertura do
