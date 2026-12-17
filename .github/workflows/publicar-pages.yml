@@ -39,13 +39,52 @@ jobs:
           java-version: "25"
           cache: maven
 
+      - name: Configurar espelho do Maven Central
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.m2"
+          cat > "$HOME/.m2/settings.xml" <<'EOF'
+          <settings xmlns="http://maven.apache.org/SETTINGS/1.2.0">
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <name>Google Maven Central mirror</name>
+                <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+                <mirrorOf>central</mirrorOf>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
+
       - name: Instalar módulos base do NexusMod no repositório Maven local
         shell: bash
-        run: mvn -B -f .nexusmod-base/pom.xml -pl nexusmod-api -am install -DskipTests
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if mvn -B -f .nexusmod-base/pom.xml -pl nexusmod-api -am install -DskipTests; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Maven falhou na tentativa $attempt; repetindo em 15s..."
+            sleep 15
+          done
 
       - name: Build do plugin
         shell: bash
-        run: mvn -B -DskipTests package
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if mvn -B -DskipTests package; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Maven falhou na tentativa $attempt; repetindo em 15s..."
+            sleep 15
+          done
 
       - name: Validar versão da tag e localizar JAR
         shell: bash
