@@ -1,0 +1,7 @@
+/target/
+/bin/
+/site/
+/.nexusmod-base/
+*.iml
+.idea/
+.vscode/
