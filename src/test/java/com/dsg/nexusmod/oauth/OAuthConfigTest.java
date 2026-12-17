@@ -15,7 +15,10 @@ class OAuthConfigTest {
 
 		assertEquals("", config.issuerUrl());
 		assertEquals("", config.clientId());
+		assertEquals("", config.clientSecret());
+		assertEquals(OAuthLoginMode.BROWSER, config.loginMode());
 		assertEquals("openid profile email", config.scopes());
+		assertEquals("", config.passwordScopes());
 		assertEquals(8765, config.redirectPort());
 		assertEquals(30, config.refreshSkewSeconds());
 		assertTrue(config.rememberSession());
@@ -37,7 +40,10 @@ class OAuthConfigTest {
 		service.set(OAuthSettings.NAMESPACE, OAuthSettings.ISSUER_URL,
 				" https://keycloak.exemplo.com/realms/meu-realm/ ");
 		service.set(OAuthSettings.NAMESPACE, OAuthSettings.CLIENT_ID, " nexusmod-app ");
+		service.set(OAuthSettings.NAMESPACE, OAuthSettings.CLIENT_SECRET, " segredo-teste ");
+		service.set(OAuthSettings.NAMESPACE, OAuthSettings.LOGIN_MODE, " password ");
 		service.set(OAuthSettings.NAMESPACE, OAuthSettings.SCOPES, "openid profile");
+		service.set(OAuthSettings.NAMESPACE, OAuthSettings.PASSWORD_SCOPES, "profile email");
 		service.set(OAuthSettings.NAMESPACE, OAuthSettings.REDIRECT_PORT, "9000");
 		service.set(OAuthSettings.NAMESPACE, OAuthSettings.REFRESH_SKEW_SECONDS, "60");
 		service.set(OAuthSettings.NAMESPACE, OAuthSettings.REMEMBER_SESSION, "false");
@@ -47,7 +53,10 @@ class OAuthConfigTest {
 
 		assertEquals("https://keycloak.exemplo.com/realms/meu-realm", config.issuerUrl());
 		assertEquals("nexusmod-app", config.clientId());
+		assertEquals("segredo-teste", config.clientSecret());
+		assertEquals(OAuthLoginMode.PASSWORD, config.loginMode());
 		assertEquals("openid profile", config.scopes());
+		assertEquals("profile email", config.passwordScopes());
 		assertEquals(9000, config.redirectPort());
 		assertEquals(60, config.refreshSkewSeconds());
 		assertFalse(config.rememberSession());
@@ -64,6 +73,25 @@ class OAuthConfigTest {
 		IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
 				() -> OAuthConfig.read(service));
 		assertTrue(error.getMessage().contains(OAuthSettings.REDIRECT_PORT));
+	}
+
+	@Test
+	void readThrowsForInvalidLoginMode() {
+		InMemorySettingsService service = new InMemorySettingsService();
+		service.set(OAuthSettings.NAMESPACE, OAuthSettings.LOGIN_MODE, "otp");
+
+		IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+				() -> OAuthConfig.read(service));
+		assertTrue(error.getMessage().contains(OAuthSettings.LOGIN_MODE));
+	}
+
+	@Test
+	void toStringMasksClientSecret() {
+		OAuthConfig config = new OAuthConfig(ISSUER, CLIENT, "super-segredo", OAuthLoginMode.PASSWORD, SCOPES, "",
+				8765, 30, true, false);
+
+		assertFalse(config.toString().contains("super-segredo"));
+		assertTrue(config.toString().contains("clientSecret=***"));
 	}
 
 	@Test
@@ -126,7 +154,7 @@ class OAuthConfigTest {
 	private static final String SCOPES = "openid profile email";
 
 	private static OAuthConfig config(String issuer, String client, String scopes, int port, int skew) {
-		return new OAuthConfig(issuer, client, scopes, port, skew, true, false);
+		return new OAuthConfig(issuer, client, "", OAuthLoginMode.BROWSER, scopes, "", port, skew, true, false);
 	}
 
 	private static OAuthConfig valid() {

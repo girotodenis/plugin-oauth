@@ -25,6 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.dsg.nexusmod.oauth.OAuthConfig;
+import com.dsg.nexusmod.oauth.OAuthLoginMode;
 import com.dsg.nexusmod.oauth.model.OAuthUser;
 import com.dsg.nexusmod.oauth.oidc.OAuthException;
 import com.dsg.nexusmod.oauth.oidc.OidcDiscovery;
@@ -143,10 +144,40 @@ public class OAuthSessionManager {
 	}
 
 	/**
-	 * Inicia o login Authorization Code + PKCE. Chamadas concorrentes
-	 * compartilham o mesmo futuro (single-flight).
+	 * Modo de login configurado atualmente ({@code browser} ou {@code password}).
+	 */
+	public OAuthLoginMode loginMode() {
+		try {
+			OAuthConfig config = configSupplier.get();
+			return config == null || config.loginMode() == null ? OAuthLoginMode.BROWSER : config.loginMode();
+		} catch (RuntimeException e) {
+			return OAuthLoginMode.BROWSER;
+		}
+	}
+
+	/**
+	 * Inicia o login Authorization Code + PKCE (navegador). Chamadas
+	 * concorrentes compartilham o mesmo futuro (single-flight).
 	 */
 	public CompletableFuture<SessionSnapshot> login() {
+		return startLogin(null);
+	}
+
+	/**
+	 * Inicia o login com usuário e senha ({@code grant_type=password}), sem
+	 * abrir navegador. As credenciais não são persistidas nem logadas.
+	 */
+	public CompletableFuture<SessionSnapshot> loginWithPassword(String username, String password) {
+		if (!hasText(username) || password == null || password.isEmpty()) {
+			OAuthException error = new OAuthException("invalid_request", "Usuário e senha são obrigatórios");
+			StateChange change = updateViewAndGet(SessionState.ERROR, view.snapshot(), error.getMessage());
+			notifyListeners(change);
+			return CompletableFuture.failedFuture(error);
+		}
+		return startLogin(new PasswordCredentials(username, password));
+	}
+
+	private CompletableFuture<SessionSnapshot> startLogin(PasswordCredentials credentials) {
 		synchronized (lock) {
 			if (loginFuture != null && !loginFuture.isDone()) {
 				return loginFuture;
@@ -195,7 +226,11 @@ public class OAuthSessionManager {
 			}
 		});
 		long loginEpoch = epoch;
-		submit(() -> startPkce(login, config, loginEpoch, flowRef));
+		if (credentials == null) {
+			submit(() -> startPkce(login, config, loginEpoch, flowRef));
+		} else {
+			submit(() -> startPassword(login, config, loginEpoch, flowRef, credentials));
+		}
 		return login;
 	}
 
@@ -421,7 +456,46 @@ public class OAuthSessionManager {
 				handleLoginFailure(login, epoch, error);
 				return;
 			}
-			handleLoginSuccess(login, config, epoch, result);
+			handleLoginSuccess(login, config, epoch, result, null);
+		}));
+	}
+
+	private void startPassword(CompletableFuture<SessionSnapshot> login, OAuthConfig config, long epoch,
+			AtomicReference<CompletableFuture<PkceResult>> flowRef, PasswordCredentials credentials) {
+		if (!isLoginActive(login, epoch)) {
+			return;
+		}
+		CompletableFuture<OidcMetadata> discoveryFuture;
+		try {
+			discoveryFuture = discovery.discover(config.issuerUrl());
+		} catch (RuntimeException e) {
+			submit(() -> handleLoginFailure(login, epoch, e));
+			return;
+		}
+		if (discoveryFuture == null) {
+			submit(() -> handleLoginFailure(login, epoch,
+					new OAuthException("network_error", "Discovery OIDC não retornou futuro")));
+			return;
+		}
+		CompletableFuture<PkceResult> flow = discoveryFuture.thenApplyAsync(discovered -> {
+			TokenResponse tokens = tokenClient.passwordGrant(discovered, config.clientId(), config.clientSecret(),
+					config.passwordScopes(), credentials.username(), credentials.password());
+			return new PkceResult(tokens, null, discovered);
+		}, executor);
+		flowRef.set(flow);
+		if (login.isDone()) {
+			flow.cancel(true);
+			return;
+		}
+		flow.whenComplete((result, error) -> submit(() -> {
+			if (!isLoginActive(login, epoch)) {
+				return;
+			}
+			if (error != null) {
+				handleLoginFailure(login, epoch, error);
+				return;
+			}
+			handleLoginSuccess(login, config, epoch, result, credentials.username());
 		}));
 	}
 
@@ -443,7 +517,7 @@ public class OAuthSessionManager {
 	}
 
 	private void handleLoginSuccess(CompletableFuture<SessionSnapshot> login, OAuthConfig config, long epoch,
-			PkceResult result) {
+			PkceResult result, String usernameFallback) {
 		if (result == null || result.tokens() == null) {
 			handleLoginFailure(login, epoch, new OAuthException("internal_error", "Resposta de login vazia"));
 			return;
@@ -451,7 +525,7 @@ public class OAuthSessionManager {
 		TokenResponse tokens = result.tokens();
 		OAuthUser user;
 		try {
-			user = idTokenValidator.validate(tokens.idToken(), config.issuerUrl(), config.clientId(), result.nonce());
+			user = resolveLoginUser(config, result, usernameFallback);
 		} catch (RuntimeException e) {
 			handleLoginFailure(login, epoch, e);
 			return;
@@ -485,6 +559,25 @@ public class OAuthSessionManager {
 		}
 		notifyListeners(change);
 		login.complete(snapshot);
+	}
+
+	private OAuthUser resolveLoginUser(OAuthConfig config, PkceResult result, String usernameFallback) {
+		TokenResponse tokens = result.tokens();
+		if (hasText(tokens.idToken())) {
+			return idTokenValidator.validate(tokens.idToken(), config.issuerUrl(), config.clientId(), result.nonce());
+		}
+		if (usernameFallback != null) {
+			OidcMetadata discovered = result.metadata();
+			if (discovered != null && discovered.userInfoEndpoint() != null) {
+				try {
+					return tokenClient.fetchUserInfo(discovered, tokens.accessToken());
+				} catch (RuntimeException e) {
+					log.debug("Falha ao consultar userinfo após login por senha: {}", e.getClass().getSimpleName());
+				}
+			}
+			return new OAuthUser(usernameFallback, usernameFallback, null);
+		}
+		throw new OAuthException("invalid_grant", "id_token ausente");
 	}
 
 	private void handleLoginFailure(CompletableFuture<SessionSnapshot> login, long epoch, Throwable rawError) {
@@ -575,7 +668,7 @@ public class OAuthSessionManager {
 				return;
 			}
 			try {
-				TokenResponse tokens = tokenClient.refresh(discovered, config.clientId(),
+				TokenResponse tokens = tokenClient.refresh(discovered, config.clientId(), config.clientSecret(),
 						operation.baseline.refreshToken());
 				handleRefreshSuccess(operation, config, discovered, tokens);
 			} catch (RuntimeException e) {
@@ -835,8 +928,9 @@ public class OAuthSessionManager {
 		}
 		Thread.ofVirtual().name("oauth-token-revoke").start(() -> {
 			try {
-				String clientId = requireConfig().clientId();
-				tokenClient.revoke(cachedMetadata, clientId, snapshot.refreshToken(), "refresh_token");
+				OAuthConfig config = requireConfig();
+				tokenClient.revoke(cachedMetadata, config.clientId(), config.clientSecret(),
+						snapshot.refreshToken(), "refresh_token");
 			} catch (RuntimeException e) {
 				log.debug("Falha best-effort ao revogar refresh token: {}", e.getClass().getSimpleName());
 			}
@@ -978,6 +1072,9 @@ public class OAuthSessionManager {
 	}
 
 	private record SessionView(SessionState state, SessionSnapshot snapshot, String lastError) {
+	}
+
+	private record PasswordCredentials(String username, String password) {
 	}
 
 	private static final class RefreshOperation {

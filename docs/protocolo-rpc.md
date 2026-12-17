@@ -220,6 +220,34 @@ Exemplo de sucesso:
 }
 ```
 
+### `loginPassword`
+
+Inicia o login sem navegador usando `grant_type=password` (Resource Owner
+Password Credentials / Direct Access Grants no Keycloak).
+
+- Requisição:
+  ```json
+  { "username": "usuario.teste", "password": "senha" }
+  ```
+- Validação: `username` e `password` são obrigatórios e devem ser strings;
+  ausência ou tipo inválido resulta em `invalid_request`.
+- Comportamento:
+  1. valida a configuração (`not_configured` se inválida);
+  2. publica notificação `AUTHENTICATING`;
+  3. faz a descoberta OIDC e envia `grant_type=password` ao `token_endpoint`
+     com `client_id`, `client_secret` (quando configurado), `username`,
+     `password` e `scope` apenas se `passwordScopes` estiver preenchido;
+  4. valida o `id_token` quando retornado; caso contrário consulta o
+     `userinfo_endpoint` (ou usa o username como identidade de exibição);
+  5. persiste a sessão criptografada quando `rememberSession=true` e agenda a
+     renovação proativa com o refresh token recebido.
+- Sucesso: payload de estado com `state=AUTHENTICATED` e `user`.
+- Erros comuns: `invalid_request` (credenciais ausentes), `not_configured`,
+  `invalid_grant` (usuário/senha inválidos ou Direct Access Grants
+  desabilitado), `network_error`, `internal_error`.
+- As credenciais não são persistidas nem logadas; consumidores também não
+  devem registrar o payload da requisição.
+
 ### `logout`
 
 Encerra a sessão local de forma idempotente, cancela `login`/refresh em
@@ -284,7 +312,7 @@ também uma chamada `state` de sondagem com timeout curto ao iniciar.
 | `network_error` | Falha de rede/HTTP na descoberta ou endpoint de token; porta loopback em uso; falha ao abrir callback. | Possível estado `ERROR`/`EXPIRED`; retry com backoff para falhas transitórias de renovação. |
 | `invalid_request` | `providerId` diverge/não é string; configuração inválida no fluxo; callback sem `code`; `state` divergente; erro de autorização do provedor. | Depende da operação; login tende a `ERROR`. |
 | `unsupported_action` | Action desconhecida para `oauth.session`. | Nenhum. |
-| `internal_error` | Erro inesperado ou erro do provedor sem código público equivalente. | Nenhum ou `ERROR` no login. |
+| `internal_error` | Erro inesperado, falha ao abrir o navegador ou erro do provedor sem código público equivalente. | Nenhum ou `ERROR` no login. |
 
 `errorMessage` é uma mensagem legível opcional. Mensagens da UI do plugin são
 sanitizadas contra tokens; consumidores não devem registrar `errorMessage`
@@ -310,9 +338,11 @@ como se fosse dado sensível nem exibir tokens.
 - O `accessToken` trafega apenas em memória pelo `EventBus`; consumidores não
   devem persistir nem logar o valor.
 - Requisições de consumidores não podem fornecer tokens ou parâmetros de
-  configuração; toda a configuração vem do `SettingsService` do host.
-- O plugin nunca registra tokens, códigos de autorização, `code_verifier` ou
-  conteúdo decifrado da sessão em log.
+  configuração; toda a configuração vem do `SettingsService` do host. A única
+  exceção é `loginPassword`, que aceita `username`/`password` transientes
+  apenas para o `grant_type=password`; eles não são persistidos nem logados.
+- O plugin nunca registra tokens, códigos de autorização, `code_verifier`,
+  senhas, `client_secret` ou conteúdo decifrado da sessão em log.
 
 ## 10. Versionamento e compatibilidade
 

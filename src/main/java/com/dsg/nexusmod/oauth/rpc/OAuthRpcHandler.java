@@ -66,6 +66,7 @@ public class OAuthRpcHandler {
 					OAuthRpcJson.statePayload(manager.state(), manager.currentUser())));
 			case OAuthRpcProtocol.ACTION_LOGIN -> completeAsync(request, manager.login(),
 					snapshot -> OAuthRpcJson.statePayload(manager.state(), manager.currentUser()));
+			case OAuthRpcProtocol.ACTION_LOGIN_PASSWORD -> handleLoginPassword(request);
 			case OAuthRpcProtocol.ACTION_LOGOUT -> completeAsync(request, manager.logout(),
 					ignored -> OAuthRpcJson.statePayload(manager.state(), manager.currentUser()));
 			case OAuthRpcProtocol.ACTION_ACCESS_TOKEN -> completeAsync(request, manager.accessToken(),
@@ -76,6 +77,27 @@ public class OAuthRpcHandler {
 					OAuthRpcProtocol.ERROR_UNSUPPORTED_ACTION,
 					"Ação não suportada: " + action));
 		}
+	}
+
+	private void handleLoginPassword(PluginRpcRequest request) {
+		JsonObject payload = request.payload();
+		String username;
+		String password;
+		try {
+			username = payload == null ? null : payload.getString("username").orElse(null);
+			password = payload == null ? null : payload.getString("password").orElse(null);
+		} catch (RuntimeException e) {
+			publish(PluginRpcResponse.failure(request, OAuthRpcProtocol.ERROR_INVALID_REQUEST,
+					"username e password devem ser strings"));
+			return;
+		}
+		if (username == null || username.isBlank() || password == null || password.isEmpty()) {
+			publish(PluginRpcResponse.failure(request, OAuthRpcProtocol.ERROR_INVALID_REQUEST,
+					"username e password são obrigatórios"));
+			return;
+		}
+		completeAsync(request, manager.loginWithPassword(username, password),
+				snapshot -> OAuthRpcJson.statePayload(manager.state(), manager.currentUser()));
 	}
 
 	private JsonObject tokenPayloadFromCurrent() {

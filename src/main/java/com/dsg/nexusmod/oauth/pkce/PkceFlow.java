@@ -162,7 +162,8 @@ public class PkceFlow {
 			return;
 		}
 		CompletableFuture.supplyAsync(
-				() -> tokenClient.exchangeCode(metadata, config.clientId(), redirectUri, code, verifier),
+				() -> tokenClient.exchangeCode(metadata, config.clientId(), config.clientSecret(), redirectUri, code,
+						verifier),
 				exchangeExecutor)
 				.whenComplete((tokens, exchangeError) -> {
 					if (result.isDone()) {

@@ -12,7 +12,10 @@ import com.dsg.nexusmod.ui.SettingsService;
 public record OAuthConfig(
 		String issuerUrl,
 		String clientId,
+		String clientSecret,
+		OAuthLoginMode loginMode,
 		String scopes,
+		String passwordScopes,
 		int redirectPort,
 		int refreshSkewSeconds,
 		boolean rememberSession,
@@ -26,7 +29,19 @@ public record OAuthConfig(
 	public OAuthConfig {
 		issuerUrl = normalizeIssuerUrl(issuerUrl);
 		clientId = clientId == null ? "" : clientId.trim();
+		clientSecret = clientSecret == null ? "" : clientSecret.trim();
+		loginMode = loginMode == null ? OAuthLoginMode.BROWSER : loginMode;
 		scopes = scopes == null ? "" : scopes.trim();
+		passwordScopes = passwordScopes == null ? "" : passwordScopes.trim();
+	}
+
+	@Override
+	public String toString() {
+		return "OAuthConfig[issuerUrl=" + issuerUrl + ", clientId=" + clientId + ", clientSecret="
+				+ (clientSecret.isEmpty() ? "" : "***") + ", loginMode=" + loginMode + ", scopes=" + scopes
+				+ ", passwordScopes=" + passwordScopes + ", redirectPort=" + redirectPort
+				+ ", refreshSkewSeconds=" + refreshSkewSeconds + ", rememberSession=" + rememberSession
+				+ ", logoutInBrowser=" + logoutInBrowser + "]";
 	}
 
 	public static OAuthConfig read(SettingsService service) {
@@ -37,7 +52,11 @@ public record OAuthConfig(
 		return new OAuthConfig(
 				service.get(namespace, OAuthSettings.ISSUER_URL, OAuthSettings.DEFAULT_ISSUER_URL),
 				service.get(namespace, OAuthSettings.CLIENT_ID, OAuthSettings.DEFAULT_CLIENT_ID),
+				service.get(namespace, OAuthSettings.CLIENT_SECRET, OAuthSettings.DEFAULT_CLIENT_SECRET),
+				parseLoginMode(namespace,
+						service.get(namespace, OAuthSettings.LOGIN_MODE, OAuthSettings.DEFAULT_LOGIN_MODE)),
 				service.get(namespace, OAuthSettings.SCOPES, OAuthSettings.DEFAULT_SCOPES),
+				service.get(namespace, OAuthSettings.PASSWORD_SCOPES, OAuthSettings.DEFAULT_PASSWORD_SCOPES),
 				parseInt(namespace, OAuthSettings.REDIRECT_PORT,
 						service.get(namespace, OAuthSettings.REDIRECT_PORT, OAuthSettings.DEFAULT_REDIRECT_PORT)),
 				parseInt(namespace, OAuthSettings.REFRESH_SKEW_SECONDS,
@@ -53,7 +72,10 @@ public record OAuthConfig(
 		return new OAuthConfig(
 				OAuthSettings.DEFAULT_ISSUER_URL,
 				OAuthSettings.DEFAULT_CLIENT_ID,
+				OAuthSettings.DEFAULT_CLIENT_SECRET,
+				OAuthLoginMode.parse(OAuthSettings.DEFAULT_LOGIN_MODE),
 				OAuthSettings.DEFAULT_SCOPES,
+				OAuthSettings.DEFAULT_PASSWORD_SCOPES,
 				Integer.parseInt(OAuthSettings.DEFAULT_REDIRECT_PORT),
 				Integer.parseInt(OAuthSettings.DEFAULT_REFRESH_SKEW_SECONDS),
 				Boolean.parseBoolean(OAuthSettings.DEFAULT_REMEMBER_SESSION),
@@ -132,6 +154,15 @@ public record OAuthConfig(
 		} catch (NumberFormatException e) {
 			throw new IllegalArgumentException(
 					"Valor numérico inválido para " + namespace + "." + key + ": " + value, e);
+		}
+	}
+
+	private static OAuthLoginMode parseLoginMode(String namespace, String value) {
+		try {
+			return OAuthLoginMode.parse(value);
+		} catch (IllegalArgumentException e) {
+			throw new IllegalArgumentException(
+					"Valor inválido para " + namespace + "." + OAuthSettings.LOGIN_MODE + ": " + value, e);
 		}
 	}
 }

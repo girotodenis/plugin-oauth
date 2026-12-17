@@ -1,9 +1,10 @@
 # plugin-oauth
 
 Plugin **OAuth** (`oauth-plugin`) do NexusMod para autenticação **OAuth 2.0 /
-OpenID Connect** com **Keycloak**, usando **Authorization Code + PKCE
-(`S256`)**, navegador do sistema, redirect loopback fixo e sessão criptografada
-em disco.
+OpenID Connect** com **Keycloak**. Suporta **Authorization Code + PKCE
+(`S256`)** no navegador (redirect loopback fixo) e, opcionalmente,
+**Resource Owner Password Credentials (`grant_type=password`)** com usuário e
+senha na própria aplicação, sem navegador. A sessão é criptografada em disco.
 
 - Repositório: https://github.com/girotodenis/plugin-oauth
 - Página do plugin (GitHub Pages): https://girotodenis.github.io/plugin-oauth/
@@ -17,9 +18,9 @@ em disco.
 
 | Tema | Decisão |
 | --- | --- |
-| Fluxo | Authorization Code + PKCE (`S256`), navegador do sistema |
+| Fluxo | `loginMode=browser`: Authorization Code + PKCE (`S256`) no navegador; `loginMode=password`: `grant_type=password` (Direct Access Grants) sem navegador |
 | Provedor | Keycloak (OIDC discovery a partir de `issuerUrl`) |
-| Client | Público, sem `client_secret` |
+| Client | Público (sem `client_secret`) ou confidencial (com `client_secret` opcional) |
 | Refresh token | Sessão SSO normal (respeita *SSO Session Idle/Max* do realm) |
 | Redirect | Loopback fixo em `127.0.0.1`, porta configurável (padrão `8765`) |
 | Sessão | Arquivo criptografado AES-256/GCM em `app.home/secrets/oauth-session.enc`, chave derivada do dispositivo |
@@ -28,9 +29,14 @@ em disco.
 | Plugin / settings | id `oauth-plugin`, namespace de configuração `oauth-plugin` |
 | UI no cabeçalho | Ponto de extensão genérico `HeaderContributionProvider` do host |
 
-O plugin **não** usa ROPC (*Resource Owner Password Credentials*): a senha do
-usuário nunca passa pela aplicação, apenas pelo navegador no login do Keycloak.
-O `client_secret` não é usado nem armazenado.
+No modo padrão (`loginMode=browser`), a senha nunca passa pela aplicação: o
+usuário autentica apenas no navegador do Keycloak. No modo opcional
+`loginMode=password`, a UI coleta usuário e senha e os envia diretamente ao
+`token_endpoint` via `grant_type=password` (Direct Access Grants); essas
+credenciais não são persistidas nem logadas. O `client_secret` é opcional e
+só é enviado quando configurado (clients confidenciais). Em ambos os modos o
+plugin tenta abrir o navegador via comando do sistema (`xdg-open`, `gio open`,
+`open`, `rundll32`) com fallback para `java.awt.Desktop`.
 
 ## Fluxo de login e renovação
 
@@ -96,7 +102,7 @@ O protocolo público é documentado em detalhes em
 | --- | --- |
 | Capability | `oauth.session` |
 | Provider id | `keycloak` |
-| Actions | `state`, `accessToken`, `forceRefresh`, `login`, `logout` |
+| Actions | `state`, `accessToken`, `forceRefresh`, `login`, `loginPassword`, `logout` |
 | Notificação one-way | topic `oauth.state.changed` (`PluginNotification`) |
 | Disponibilidade | `PluginCapabilityChanged("oauth.session", "keycloak", true/false)` |
 | Payload de token | `JsonObject` `{"providerId","tokenType","accessToken","expiresAt","scopes"}` (`expiresAt` em ISO-8601 UTC) |
@@ -151,9 +157,9 @@ em [`docs/keycloak-setup.md`](docs/keycloak-setup.md).
    - **Client type**: `OpenID Connect`;
    - **Client ID**: por exemplo `nexusmod-desktop`;
    - **Capability config**:
-     - **Client authentication**: **OFF** (client público);
-     - **Standard flow**: **ON**;
-     - **Direct access grants**: **OFF** (ROPC desabilitado);
+     - **Client authentication**: **OFF** para client público (apenas login pelo navegador) ou **ON** para client confidencial (necessário para `grant_type=password`; copie o **Client secret** para `clientSecret` nas configurações do plugin);
+     - **Standard flow**: **ON** (login pelo navegador);
+     - **Direct access grants**: **ON** somente se for usar `loginMode=password` (ROPC); caso contrário **OFF**;
      - **Implicit flow**, **Service accounts** e demais fluxos: **OFF**.
    - **Login settings → Valid redirect URIs**:
      `http://127.0.0.1:8765/callback`
@@ -177,7 +183,10 @@ em [`docs/keycloak-setup.md`](docs/keycloak-setup.md).
    - **Issuer URL**: `https://<keycloak>/realms/<seu-realm>` (sem
      `/.well-known/openid-configuration`);
    - **Client ID**: o mesmo `Client ID` criado acima;
+   - **Client Secret**: vazio para client público, ou o secret do client confidencial;
+   - **Modo de login**: `browser` (navegador/PKCE) ou `password` (usuário e senha sem navegador);
    - **Scopes**: `openid profile email`;
+   - **Scopes do login por senha**: opcional; vazio usa os scopes padrão do provedor (recomendado quando o client não aceita `openid profile email` via ROPC);
    - **Porta local do callback**: `8765` (ou a porta ajustada no Keycloak).
 
 ## Configurações do plugin
@@ -188,8 +197,11 @@ persistidas no namespace `oauth-plugin` do `SettingsService`.
 | Chave | Descrição | Padrão |
 | --- | --- | --- |
 | `issuerUrl` | URL base do realm OIDC, por exemplo `https://keycloak.exemplo.com/realms/meu-realm`. Deve usar `http` ou `https` com host; barras finais são normalizadas. Obrigatório. | vazio |
-| `clientId` | Client ID do client público no Keycloak. Obrigatório. | vazio |
-| `scopes` | Scopes separados por espaço, enviados na autorização e na troca de token. Obrigatório. | `openid profile email` |
+| `clientId` | Client ID do client no Keycloak. Obrigatório. | vazio |
+| `clientSecret` | Client secret opcional para clients confidenciais. Fica mascarado em `toString()` e nunca é logado. | vazio |
+| `loginMode` | `browser` (Authorization Code + PKCE no navegador) ou `password` (`grant_type=password` com usuário e senha, sem navegador). | `browser` |
+| `scopes` | Scopes separados por espaço, enviados na autorização e na troca de token (modo `browser`). Obrigatório. | `openid profile email` |
+| `passwordScopes` | Scopes opcionais do `grant_type=password`. Vazio envia o parâmetro `scope` sem valor (usa os scopes padrão do provedor). | vazio |
 | `redirectPort` | Porta local do callback loopback em `127.0.0.1` (`http://127.0.0.1:<porta>/callback`). Intervalo válido: `1024`–`65535`. | `8765` |
 | `refreshSkewSeconds` | Margem, em segundos, antes de `expiresAt` para renovar o token proativamente. Intervalo válido: `0`–`600`. | `30` |
 | `rememberSession` | Se `true`, persiste a sessão criptografada entre execuções; se `false`, limpa o arquivo persistido. | `true` |
@@ -214,6 +226,7 @@ versionamento) está em [`docs/protocolo-rpc.md`](docs/protocolo-rpc.md).
 | `accessToken` | `JsonObject.empty()` | Payload de token | `not_authenticated`, `not_configured`, `invalid_grant`, `network_error` |
 | `forceRefresh` | `JsonObject.empty()` | Payload de token renovado | `not_authenticated`, `not_configured`, `invalid_grant`, `network_error` |
 | `login` | `JsonObject.empty()` | Payload de estado (`AUTHENTICATED`) | `not_configured`, `cancelled`, `network_error`, `invalid_request`, `internal_error` |
+| `loginPassword` | `{"username":"...","password":"..."}` | Payload de estado (`AUTHENTICATED`) | `not_configured`, `invalid_grant`, `network_error`, `invalid_request`, `internal_error` |
 | `logout` | `JsonObject.empty()` | Payload de estado (`UNAUTHENTICATED`) | `invalid_request` (apenas `providerId` inválido) |
 
 - Se o payload contiver `providerId`, ele deve ser a string `keycloak`; valor
@@ -532,9 +545,11 @@ public class ExemploConsumidorOAuth {
 - O payload com `accessToken` trafega pelo `EventBus` **em memória**; o plugin
   não persiste tokens em texto claro e consumidores não devem logar nem
   persistir o token recebido.
-- O client é público e usa PKCE `S256`; ROPC não é usado. O logout revoga o
-  refresh token em background quando o provedor oferece
-  `revocation_endpoint` (best-effort).
+- No modo `browser`, o client pode ser público e usa PKCE `S256`. No modo
+  `password` (ROPC/Direct Access Grants), as credenciais são enviadas apenas ao
+  `token_endpoint` via HTTPS, não são persistidas nem logadas; prefira o modo
+  `browser` quando possível. O logout revoga o refresh token em background
+  quando o provedor oferece `revocation_endpoint` (best-effort).
 - A sessão usa o refresh token normal da sessão SSO do Keycloak e respeita
   *SSO Session Idle/Max* do realm. `offline_access` não é solicitado por
   padrão.
@@ -551,6 +566,9 @@ public class ExemploConsumidorOAuth {
 | Login conclui no navegador, mas o plugin aguarda até 5 min | Callback não chegou ao loopback ou porte/firewall bloqueou. | Verifique a porta local, se há outro processo usando-a e se o navegador está na mesma máquina; confira o `redirect_uri` registrado. |
 | Próximo login entra direto com outro usuário / reaproveita cookie do Keycloak | Sessão SSO do navegador ainda ativa. | Faça logout no navegador ou limpe os cookies do Keycloak. A chave `logoutInBrowser` está disponível nas configurações (padrão `false`), mas nesta versão o redirecionamento automático ao `end_session_endpoint` não é executado; para encerrar a sessão de navegador, use o logout do próprio Keycloak. |
 | `invalid_grant` | Refresh token expirado, revogado ou *SSO Session Idle/Max* excedido; sessão apagada. | Entre novamente. Ajuste os tempos de sessão do realm ou avalie `offline_access` (com as implicações de segurança/limite de sessão). |
+| Aplicativo não abre o navegador | `Desktop` indisponível ou sem handler HTTP no sistema. | O plugin tenta `xdg-open`/`gio open`/`open`/`rundll32` antes do `Desktop`. Se ainda falhar, mude `loginMode` para `password` e use usuário e senha na aplicação. |
+| `invalid_scope` no login por senha | O client não aceita os scopes enviados via Direct Access Grants. | Limpe `passwordScopes` (vazio usa os padrões do provedor) ou configure scopes válidos para o client. |
+| `unauthorized_client` ou `Client not allowed for direct access grants` | **Direct access grants** desligado no client ou client público sem essa opção. | No Keycloak, habilite **Direct access grants** no client e, se ele for confidencial, preencha `clientSecret`. |
 | `not_configured` | `issuerUrl`/`clientId` vazios ou configuração inválida. | Preencha **Configurações → OAuth (Keycloak)**; `issuerUrl` deve ser a URL base do realm (sem `/.well-known/...`). |
 | `invalid_request` | `providerId` inválido, `state` divergente ou erro de autorização retornado pelo Keycloak. | Envie `JsonObject.empty()` no payload e confira scopes/redirect no Keycloak. |
 | `timeout` em `login` | O fluxo aguarda interação no navegador (até 5 min) ou o consumidor usou timeout curto. | Use timeout amplo em `PluginRpcClient.call` (ex.: `Duration.ofMinutes(6)`) ou trate `TimeoutException` sem bloquear a EDT. Um timeout de cliente não cancela o fluxo no plugin; `logout` cancela o login em andamento. |

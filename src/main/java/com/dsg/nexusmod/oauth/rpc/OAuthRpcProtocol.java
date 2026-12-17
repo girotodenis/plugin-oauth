@@ -12,6 +12,7 @@ public final class OAuthRpcProtocol {
 	public static final String ACTION_ACCESS_TOKEN = "accessToken";
 	public static final String ACTION_FORCE_REFRESH = "forceRefresh";
 	public static final String ACTION_LOGIN = "login";
+	public static final String ACTION_LOGIN_PASSWORD = "loginPassword";
 	public static final String ACTION_LOGOUT = "logout";
 
 	public static final String NOTIFICATION_TOPIC = "oauth.state.changed";

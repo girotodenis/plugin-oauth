@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 import com.dsg.nexusmod.oauth.OAuthConfig;
+import com.dsg.nexusmod.oauth.OAuthLoginMode;
 import com.dsg.nexusmod.oauth.StubHttpServer;
 import com.dsg.nexusmod.oauth.oidc.OAuthException;
 import com.dsg.nexusmod.oauth.oidc.OidcDiscovery;
@@ -224,7 +225,8 @@ class PkceFlowTest {
 	void rejectsInvalidConfigAndDiscoveryFailure() throws Exception {
 		PkceFlow flow = new PkceFlow(new OidcDiscovery(), new TokenClient(), uri -> {
 		});
-		OAuthConfig invalid = new OAuthConfig("", "app", "openid", 8765, 30, true, false);
+		OAuthConfig invalid = new OAuthConfig("", "app", "", OAuthLoginMode.BROWSER, "openid", "", 8765, 30, true,
+				false);
 
 		OAuthException configError = joinFailure(flow.login(invalid));
 		assertEquals("invalid_request", configError.error());
@@ -242,7 +244,8 @@ class PkceFlowTest {
 	}
 
 	private static OAuthConfig config(String issuer, int port) {
-		return new OAuthConfig(issuer, "nexusmod-app", "openid profile email", port, 30, true, false);
+		return new OAuthConfig(issuer, "nexusmod-app", "", OAuthLoginMode.BROWSER, "openid profile email", "", port,
+				30, true, false);
 	}
 
 	private static void handleServer(HttpExchange exchange, AtomicReference<String> baseUrl, AtomicInteger tokenCalls,

@@ -77,6 +77,75 @@ class TokenClientTest {
 	}
 
 	@Test
+	void passwordGrantSendsCredentialsAndOptionalClientSecret() throws Exception {
+		AtomicReference<Map<String, String>> receivedForm = new AtomicReference<>();
+		try (StubHttpServer server = new StubHttpServer(exchange -> {
+			receivedForm.set(parseForm(exchange));
+			respond(exchange, 200, """
+					{
+					  "access_token": "access-pw",
+					  "refresh_token": "refresh-pw",
+					  "id_token": "id-pw",
+					  "token_type": "Bearer",
+					  "expires_in": 300,
+					  "scope": "openid profile email"
+					}
+					""");
+		})) {
+			TokenClient client = new TokenClient(httpClient(), CLOCK);
+
+			TokenResponse response = client.passwordGrant(metadata(server.baseUrl()), "nexusmod-app", "segredo",
+					"openid profile email", "denis", "senha-teste");
+
+			Map<String, String> form = receivedForm.get();
+			assertEquals("password", form.get("grant_type"));
+			assertEquals("nexusmod-app", form.get("client_id"));
+			assertEquals("segredo", form.get("client_secret"));
+			assertEquals("denis", form.get("username"));
+			assertEquals("senha-teste", form.get("password"));
+			assertEquals("openid profile email", form.get("scope"));
+			assertEquals("access-pw", response.accessToken());
+			assertEquals("refresh-pw", response.refreshToken());
+		}
+	}
+
+	@Test
+	void passwordGrantMapsInvalidGrant() throws Exception {
+		try (StubHttpServer server = new StubHttpServer(exchange -> respond(exchange, 401,
+				"{\"error\":\"invalid_grant\",\"error_description\":\"Invalid user credentials\"}"))) {
+			TokenClient client = new TokenClient(httpClient(), CLOCK);
+
+			OAuthException error = assertThrows(OAuthException.class,
+					() -> client.passwordGrant(metadata(server.baseUrl()), "app", null, "openid", "user", "bad"));
+
+			assertEquals("invalid_grant", error.error());
+			assertEquals("Invalid user credentials", error.getMessage());
+		}
+	}
+
+	@Test
+	void fetchUserInfoReadsIdentityFromEndpoint() throws Exception {
+		AtomicReference<String> authorization = new AtomicReference<>();
+		try (StubHttpServer server = new StubHttpServer(exchange -> {
+			authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+			respond(exchange, 200,
+					"{\"sub\":\"sub-9\",\"name\":\"Maria\",\"email\":\"maria@example.com\"}");
+		})) {
+			TokenClient client = new TokenClient(httpClient(), CLOCK);
+			OidcMetadata metadata = new OidcMetadata(server.baseUrl(), URI.create(server.baseUrl() + "/auth"),
+					URI.create(server.baseUrl() + "/token"), null, null,
+					URI.create(server.baseUrl() + "/userinfo"));
+
+			var user = client.fetchUserInfo(metadata, "access-9");
+
+			assertEquals("Bearer access-9", authorization.get());
+			assertEquals("sub-9", user.subject());
+			assertEquals("Maria", user.displayName());
+			assertEquals("maria@example.com", user.email());
+		}
+	}
+
+	@Test
 	void refreshAllowsAbsentRefreshTokenAndDefaultsTokenType() throws Exception {
 		AtomicReference<Map<String, String>> receivedForm = new AtomicReference<>();
 		try (StubHttpServer server = new StubHttpServer(exchange -> {

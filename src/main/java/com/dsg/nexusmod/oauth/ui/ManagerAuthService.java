@@ -4,6 +4,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
+import com.dsg.nexusmod.oauth.OAuthLoginMode;
 import com.dsg.nexusmod.oauth.model.OAuthUser;
 import com.dsg.nexusmod.oauth.session.OAuthSessionManager;
 import com.dsg.nexusmod.oauth.session.SessionState;
@@ -37,8 +38,18 @@ public final class ManagerAuthService implements AuthService {
 	}
 
 	@Override
+	public OAuthLoginMode loginMode() {
+		return manager.loginMode();
+	}
+
+	@Override
 	public CompletableFuture<?> login() {
 		return manager.login();
+	}
+
+	@Override
+	public CompletableFuture<?> loginWithPassword(String username, String password) {
+		return manager.loginWithPassword(username, password);
 	}
 
 	@Override
